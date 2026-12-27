@@ -378,7 +378,7 @@
       var hasDiff = (r.before || r.after) && !(r.before === '' && r.after === '');
       return '<div class="rec-card">' +
         '<div class="audit-top">' + actionBadge(r.action) + '<span class="audit-time">' + esc(r.at) + ' (서버)</span></div>' +
-        '<div class="audit-who">' + esc(r.actorName) + ' <span class="muted small">(' + esc(r.actorEmpNo) + (r.role === 'ADMIN' ? ' · 관리자' : r.role === 'WORKER' ? ' · 근로자' : '') + ')</span> · ' + esc(r.target) + ' <span class="mono small muted">' + esc(r.targetId) + '</span></div>' +
+        '<div class="audit-who">' + esc(r.actorName) + ' <span class="muted small">(' + esc(r.actorEmpNo) + (r.role === 'ADMIN' ? ' · 본사 관리자' : r.role === 'SITE_ADMIN' ? ' · 현장 관리자' : r.role === 'WORKER' ? ' · 근로자' : '') + ')</span> · ' + esc(r.target) + ' <span class="mono small muted">' + esc(r.targetId) + '</span></div>' +
         (hasDiff ? '<div class="audit-diff">' +
           '<div class="diff-box before"><b>이전 값</b>' + prettyData(r.before) + '</div>' +
           '<div class="diff-box after"><b>변경 값</b>' + prettyData(r.after) + '</div></div>' : '') +
