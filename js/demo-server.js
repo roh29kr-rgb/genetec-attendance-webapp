@@ -5,14 +5,14 @@
   'use strict';
   var GA = root.GA, U = GA.util;
   var DB_KEY = 'gt_att_demo_db_v1';
-  var DB_VERSION = 4;
+  var DB_VERSION = 5;
   var MAX_SITES = 50;
   var SESSION_TTL_MS = 12 * 3600 * 1000;
   var MAX_PHOTO_CHARS = 500000;
   var MAX_SIGN_CHARS = 45000;
   var SITE_TYPES = ['본사', '공장', '지사', '현장'];
   var OUT_POLICIES = ['경고', '차단'];
-  var ROLES = ['WORKER', 'ADMIN'];
+  var ROLES = ['WORKER', 'SITE_ADMIN', 'ADMIN'];
   var STATUSES = ['재직', '휴직', '퇴사'];
   var APPROVAL = ['승인대기', '승인', '반려'];
   var TYPE_META = {
@@ -97,6 +97,7 @@
     }
     db.employees = [
       mkEmp('A0001', '관리자(데모)', '9001', 'HQ', '대표·관리자', 'ADMIN', ['HQ', 'FAC-01', 'BR-SEOUL', 'SITE-A', 'SITE-B', 'SITE-C', 'SITE-D', 'SITE-E']),
+      mkEmp('S1001', '현장소장(데모)', '8001', 'SITE-A', '현장소장', 'SITE_ADMIN', ['SITE-A']),
       mkEmp('W1001', '홍길동', '1001', 'SITE-A', '현장반장', 'WORKER', ['SITE-A', 'HQ']),
       mkEmp('W1002', '김영수', '1002', 'FAC-01', '생산팀', 'WORKER', ['FAC-01']),
       mkEmp('W1003', '이민수', '1003', 'SITE-B', '현장관리', 'WORKER', ['SITE-B', 'SITE-C']),
@@ -107,7 +108,7 @@
     db.sites.forEach(function (s) { sitesByCode[s.code] = s; });
     var empByNo = {};
     db.employees.forEach(function (e) { empByNo[e.empNo] = e; });
-    var workers = ['W1001', 'W1002', 'W1003', 'W1004'];
+    var workers = ['S1001', 'W1001', 'W1002', 'W1003', 'W1004'];
 
     var idSeq = {};
     function nextId(prefix, date) {
@@ -347,22 +348,48 @@
     var list = allowedList(emp);
     return db.sites.filter(function (s) { return s.active && list.indexOf(s.code) >= 0; }).map(clone);
   }
-  function publicUser(emp, forAdmin) {
+  /* level: 'full'|true = 본사 관리자용(기기ID 포함) · 'manager' = 현장 관리자용(기기ID 제외) · 'self'|false = 본인 */
+  function publicUser(emp, level) {
+    var full = level === true || level === 'full';
+    var own = !full && (level === 'self' || level == null || level === false);
     var u = {
       empNo: emp.empNo, name: emp.name, role: emp.role, siteCode: emp.siteCode, position: emp.position || '',
       allowedSites: Array.isArray(emp.allowedSites) ? emp.allowedSites.slice() : [], status: emp.status || '재직',
-      hasDevice: !!emp.deviceId, deviceId: emp.deviceId || '', deviceAt: emp.deviceAt || '', createdAt: emp.createdAt || ''
+      hasDevice: !!emp.deviceId, createdAt: emp.createdAt || ''
     };
+    if (full || own) { u.deviceId = emp.deviceId || ''; u.deviceAt = emp.deviceAt || ''; }
     return u;
   }
-  function auth(db, token, requireAdmin) {
+  /* need: true|'ADMIN' = 본사 총괄관리자 전용 · 'MANAGER' = 본사 관리자 + 현장 관리자 · 그 외 = 로그인만 */
+  function auth(db, token, need) {
     if (!token || !db.sessions[token]) throw ApiErr('AUTH_REQUIRED', '로그인이 필요합니다.');
     var s = db.sessions[token];
     if (s.exp < Date.now()) { delete db.sessions[token]; throw ApiErr('AUTH_EXPIRED', '로그인 시간이 만료되었습니다. 다시 로그인해 주세요.'); }
     var emp = db.employees.find(function (e) { return e.empNo === s.empNo; });
     if (!emp || emp.status === '퇴사') throw ApiErr('AUTH_EXPIRED', '사용할 수 없는 계정입니다.');
-    if (requireAdmin && emp.role !== 'ADMIN') throw ApiErr('FORBIDDEN', '관리자 권한이 없습니다.');
+    if (need === 'ADMIN' || need === true) {
+      if (emp.role !== 'ADMIN') throw ApiErr('FORBIDDEN', '본사 총괄관리자 권한이 필요합니다.');
+    } else if (need === 'MANAGER') {
+      if (emp.role !== 'ADMIN' && emp.role !== 'SITE_ADMIN') throw ApiErr('FORBIDDEN', '관리자 권한이 없습니다.');
+    }
     return emp;
+  }
+  /* 현장 관리자(SITE_ADMIN) 권한 범위: ADMIN → null(전체), 그 외 → allowedSites 목록 */
+  function managerScope(emp) {
+    if (emp.role === 'ADMIN') return null;
+    return allowedList(emp);
+  }
+  function inScope(emp, siteCode) {
+    var sc = managerScope(emp);
+    return sc === null || sc.indexOf(String(siteCode || '').toUpperCase()) >= 0;
+  }
+  function assertScope(emp, siteCode) {
+    if (!inScope(emp, siteCode)) throw ApiErr('FORBIDDEN', '배정되지 않은 사업장에는 접근할 수 없습니다. (담당 사업장 외 차단)');
+  }
+  function employeeInScope(emp, scope) {
+    if (!scope) return true;
+    if (scope.indexOf(emp.siteCode) >= 0) return true;
+    return (emp.allowedSites || []).some(function (c) { return scope.indexOf(c) >= 0; });
   }
   function logAudit(db, actor, action, target, targetId, before, after, reason, note) {
     db.audit.push({
@@ -495,7 +522,10 @@
   }
   function filterRecords(list, q, from, to, siteCode) {
     return list.filter(function (r) {
-      if (siteCode && siteCode !== 'ALL' && r.siteCode !== siteCode) return false;
+      if (siteCode && siteCode !== 'ALL') {
+        if (Array.isArray(siteCode)) { if (siteCode.indexOf(r.siteCode) < 0) return false; }
+        else if (r.siteCode !== siteCode) return false;
+      }
       if (from && r.date < from) return false;
       if (to && r.date > to) return false;
       if (q && !matchesQ(r, q)) return false;
@@ -526,14 +556,15 @@
     out.siteCode = cleanText(input.siteCode, 12).toUpperCase();
     if (!db.sites.some(function (s) { return s.code === out.siteCode; })) throw ApiErr('INVALID_EMPLOYEE', '소속 사업장을 선택해 주세요.');
     out.position = cleanText(input.position, 30);
-    out.role = cleanText(input.role, 10) === 'ADMIN' ? 'ADMIN' : 'WORKER';
+    out.role = cleanText(input.role, 12);
+    if (ROLES.indexOf(out.role) < 0) out.role = 'WORKER';
     out.status = cleanText(input.status, 10) || '재직';
     if (STATUSES.indexOf(out.status) < 0) throw ApiErr('INVALID_EMPLOYEE', '상태는 재직·휴직·퇴사 중 하나여야 합니다.');
     var allowed = Array.isArray(input.allowedSites) ? input.allowedSites : [];
     var validCodes = db.sites.map(function (s) { return s.code; });
     out.allowedSites = allowed.map(function (c) { return String(c).toUpperCase(); }).filter(function (c, i, arr) { return validCodes.indexOf(c) >= 0 && arr.indexOf(c) === i; });
     if (out.role === 'ADMIN') out.allowedSites = validCodes.slice();
-    if (out.role === 'WORKER' && !out.allowedSites.length) out.allowedSites = [out.siteCode];
+    if (out.role !== 'ADMIN' && !out.allowedSites.length) out.allowedSites = [out.siteCode];
     if (isEdit && existing.empNo === actor.empNo && out.role !== existing.role) throw ApiErr('SELF_ROLE', '본인 계정의 권한은 바꿀 수 없습니다.');
     if (isEdit && existing.empNo === actor.empNo && out.status !== '재직') throw ApiErr('SELF_STATUS', '본인 계정은 휴직·퇴사로 바꿀 수 없습니다.');
     return out;
@@ -545,7 +576,7 @@
 
     switch (action) {
       case 'ping':
-        return { pong: true, mode: 'demo', version: '1.0.0', serverTime: now };
+        return { pong: true, mode: 'demo', version: '1.1.0', serverTime: now };
 
       case 'login': {
         var empNo = String(p.empNo || '').trim().toUpperCase();
@@ -620,31 +651,36 @@
         return doClockOut(db, emp, p);
       }
 
-      /* ---------- 관리자 전용 ---------- */
+      /* ---------- 관리자(본사 총괄 + 현장 관리자 범위 제한) ---------- */
       case 'getRecords': {
-        emp = auth(db, token, true);
+        emp = auth(db, token, 'MANAGER');
+        var scope = managerScope(emp);
         var q = cleanText(p.q, 40).toLowerCase();
         var from = isDateStr(p.from) ? p.from : '';
         var to = isDateStr(p.to) ? p.to : '';
-        var sc = p.siteCode && p.siteCode !== 'ALL' ? String(p.siteCode) : 'ALL';
+        var sc = p.siteCode && String(p.siteCode).toUpperCase() !== 'ALL' ? String(p.siteCode).toUpperCase() : 'ALL';
+        if (scope !== null && sc !== 'ALL' && scope.indexOf(sc) < 0) throw ApiErr('FORBIDDEN', '배정되지 않은 사업장의 기록은 조회할 수 없습니다.');
+        var filterSite = scope === null ? sc : (sc === 'ALL' ? scope : sc);
+        var visSites = scope === null ? db.sites : db.sites.filter(function (s) { return scope.indexOf(s.code) >= 0; });
+        var visEmps = scope === null ? db.employees : db.employees.filter(function (e) { return e.role === 'WORKER' && employeeInScope(e, scope); });
         return {
-          attendance: sortDesc(filterRecords(db.attendance, q, from, to, sc)).map(clone),
-          equipment: sortDesc(filterRecords(db.equipment, q, from, to, sc)).map(clone),
-          work: sortDesc(filterRecords(db.work, q, from, to, sc)).map(clone),
-          tbm: sortDesc(filterRecords(db.tbm, q, from, to, sc)).map(clone),
-          sites: db.sites.map(clone),
-          employees: db.employees.map(function (e) { return publicUser(e, false); }),
+          attendance: sortDesc(filterRecords(db.attendance, q, from, to, filterSite)).map(clone),
+          equipment: sortDesc(filterRecords(db.equipment, q, from, to, filterSite)).map(clone),
+          work: sortDesc(filterRecords(db.work, q, from, to, filterSite)).map(clone),
+          tbm: sortDesc(filterRecords(db.tbm, q, from, to, filterSite)).map(clone),
+          sites: visSites.map(clone),
+          employees: visEmps.map(function (e) { return publicUser(e, scope === null ? 'full' : 'manager'); }),
           serverTime: now
         };
       }
 
       case 'listSites': {
-        auth(db, token, true);
+        auth(db, token, 'ADMIN');
         return { sites: db.sites.map(clone), limit: MAX_SITES };
       }
 
       case 'saveSite': {
-        emp = auth(db, token, true);
+        emp = auth(db, token, 'ADMIN');
         var input = p.site || {};
         var clean = validateSiteInput(input, !!p.isEdit);
         var ex = db.sites.find(function (s) { return s.code === clean.code; });
@@ -666,7 +702,7 @@
       }
 
       case 'deleteSite': {
-        emp = auth(db, token, true);
+        emp = auth(db, token, 'ADMIN');
         var code = String(p.code || '').toUpperCase();
         var si = db.sites.findIndex(function (s) { return s.code === code; });
         if (si < 0) throw ApiErr('SITE_NOT_FOUND', '사업장을 찾을 수 없습니다.');
@@ -681,12 +717,14 @@
       }
 
       case 'listEmployees': {
-        auth(db, token, true);
-        return { employees: db.employees.map(function (e) { return publicUser(e, true); }) };
+        emp = auth(db, token, 'MANAGER');
+        var lscope = managerScope(emp);
+        var le = lscope === null ? db.employees : db.employees.filter(function (e) { return e.role === 'WORKER' && employeeInScope(e, lscope); });
+        return { employees: le.map(function (e) { return publicUser(e, lscope === null ? 'full' : 'manager'); }) };
       }
 
       case 'saveEmployee': {
-        emp = auth(db, token, true);
+        emp = auth(db, token, 'ADMIN');
         var ein = p.employee || {};
         var exEmp = null;
         if (p.isEdit) {
@@ -714,7 +752,7 @@
       }
 
       case 'resetPin': {
-        emp = auth(db, token, true);
+        emp = auth(db, token, 'ADMIN');
         var target = db.employees.find(function (e) { return e.empNo === String(p.empNo || '').toUpperCase(); });
         if (!target) throw ApiErr('EMP_NOT_FOUND', '직원을 찾을 수 없습니다.');
         var np = digitsOnly(p.newPin);
@@ -727,7 +765,7 @@
       }
 
       case 'resetDevice': {
-        emp = auth(db, token, true);
+        emp = auth(db, token, 'ADMIN');
         var t2 = db.employees.find(function (e) { return e.empNo === String(p.empNo || '').toUpperCase(); });
         if (!t2) throw ApiErr('EMP_NOT_FOUND', '직원을 찾을 수 없습니다.');
         if (!t2.deviceId) throw ApiErr('NO_DEVICE', '이 직원은 아직 등록된 기기가 없습니다.');
@@ -741,7 +779,7 @@
       case 'saveEquipment':
       case 'saveWork':
       case 'saveTbm': {
-        emp = auth(db, token, true);
+        emp = auth(db, token, 'MANAGER');
         var type = action === 'saveEquipment' ? 'equipment' : action === 'saveWork' ? 'work' : 'tbm';
         var inp = p.record || {};
         var reason = cleanText(p.reason, 200);
@@ -752,11 +790,13 @@
           idx = list.findIndex(function (r) { return r.id === inp.id; });
           if (idx < 0) throw ApiErr('RECORD_NOT_FOUND', '기록을 찾을 수 없습니다.');
           before = clone(list[idx]);
+          assertScope(emp, before.siteCode);
           if (!reason) throw ApiErr('REASON_REQUIRED', '수정 사유를 입력해 주세요. (감사로그에 기록됩니다)');
         }
         var date = isDateStr(inp.date) ? inp.date : today;
-        site = db.sites.find(function (s) { return s.code === String(inp.siteCode || ''); });
+        site = db.sites.find(function (s) { return s.code === String(inp.siteCode || '').toUpperCase(); });
         if (!site) throw ApiErr('SITE_INVALID', '사업장을 선택해 주세요.');
+        assertScope(emp, site.code);
         var outRec = null;
 
         if (type === 'equipment') {
@@ -809,12 +849,13 @@
       }
 
       case 'updateAttendance': {
-        emp = auth(db, token, true);
+        emp = auth(db, token, 'MANAGER');
         var ch = p.changes || {};
         var rsn = cleanText(p.reason, 200);
-        if (!rsn) throw ApiErr('REASON_REQUIRED', '수정 사유를 입력해 주세요. (감사로그에 기록됩니다)');
         idx = db.attendance.findIndex(function (r) { return r.id === p.id; });
         if (idx < 0) throw ApiErr('RECORD_NOT_FOUND', '출퇴근 기록을 찾을 수 없습니다.');
+        assertScope(emp, db.attendance[idx].siteCode);
+        if (!rsn) throw ApiErr('REASON_REQUIRED', '수정 사유를 입력해 주세요. (감사로그에 기록됩니다)');
         var orig = clone(db.attendance[idx]);
         var upd = clone(db.attendance[idx]);
         function normDT(v, label) {
@@ -854,15 +895,16 @@
       }
 
       case 'setApproval': {
-        emp = auth(db, token, true);
+        emp = auth(db, token, 'MANAGER');
         var at = String(p.type || ''), aid = p.id, st = String(p.status || '');
         if (!TYPE_META[at]) throw ApiErr('INVALID_INPUT', '기록 종류가 올바르지 않습니다.');
         if (APPROVAL.indexOf(st) < 0) throw ApiErr('INVALID_INPUT', '승인 상태 값이 올바르지 않습니다.');
         idx = db[at].findIndex(function (r) { return r.id === aid; });
         if (idx < 0) throw ApiErr('RECORD_NOT_FOUND', '기록을 찾을 수 없습니다.');
+        var r0 = db[at][idx];
+        assertScope(emp, r0.siteCode);
         var areason = cleanText(p.reason, 200);
         if (st === '반려' && !areason) throw ApiErr('REASON_REQUIRED', '반려 사유를 입력해 주세요.');
-        var r0 = db[at][idx];
         var prevStatus = r0.status;
         r0.status = st; r0.approver = emp.name; r0.approvedAt = now;
         logAudit(db, emp, st === '승인' ? '승인' : st === '반려' ? '반려' : '승인대기', TYPE_META[at].sheet, aid, jstr({ 승인상태: prevStatus }), jstr({ 승인상태: st }), areason || (st === '승인' ? '관리자 승인' : ''), '');
@@ -871,7 +913,7 @@
       }
 
       case 'deleteRecord': {
-        emp = auth(db, token, true);
+        emp = auth(db, token, 'ADMIN');
         var dt = String(p.type || ''), did = p.id;
         if (!TYPE_META[dt]) throw ApiErr('INVALID_INPUT', '기록 종류가 올바르지 않습니다.');
         var dreason = cleanText(p.reason, 200);
@@ -885,7 +927,7 @@
       }
 
       case 'getAuditLog': {
-        auth(db, token, true);
+        auth(db, token, 'ADMIN');
         var aq = cleanText(p.q, 40).toLowerCase();
         var af = isDateStr(p.from) ? p.from : '';
         var ato = isDateStr(p.to) ? p.to : '';
@@ -906,6 +948,7 @@
       }
 
       case 'resetDemo': {
+        auth(db, token, 'ADMIN');
         var fresh = seedDB();
         fresh.audit.push({ id: 'LOG-' + today.replace(/-/g, '') + '-9000', at: now, actorEmpNo: 'SYSTEM', actorName: '시스템', role: 'SYSTEM', action: '시스템초기화', target: '시스템', targetId: '-', before: '', after: '', reason: '사용자가 데모 데이터를 초기화', note: '' });
         cache = fresh; saveDB(fresh);

@@ -48,6 +48,8 @@
   function paintHome(host, today) {
     clearTimers();
     var me = GA.state.user, sites = GA.state.sites, isDemo = GA.settings.get().mode === 'demo';
+    var isSiteAdmin = me.role === 'SITE_ADMIN';
+    var myRecordsHash = isSiteAdmin ? '#/site/myrecords' : '#/worker/records';
     var rec = today;
     var st = stateLabel(rec);
     var site = rec ? siteByCode(rec.siteCode) || { code: rec.siteCode, name: rec.siteName, radius: '-', lat: 0, lng: 0, outPolicy: '경고', startTime: '08:00' } : siteByCode(S.siteCode);
@@ -76,7 +78,7 @@
         '<div class="wh-top">' +
           '<div><div class="wh-name">' + esc(me.name) + '<small>' + esc(me.empNo) + (me.position ? ' · ' + esc(me.position) : '') + '</small></div>' +
           '<div class="wh-date">' + esc(U.fmtDateKR(td)) + ' · 서버 기준 시각 <span class="js-worker-clock mono">' + esc(GA.clock.synced() ? GA.clock.timeStr() : U.kstTime(new Date())) + '</span></div></div>' +
-          '<span class="badge badge-gold">근로자 모드</span>' +
+          '<span class="badge badge-gold">' + (isSiteAdmin ? '현장 관리자 · 본인 출퇴근' : '근로자 모드') + '</span>' +
         '</div>' +
         '<div class="wh-state"><div class="st-ic">' + icon(st.icon) + '</div><div class="wh-state-text"><b id="whState">' + esc(st.text) + '</b><span id="whStateSub">' + esc(st.sub) + '</span></div></div>' +
         heroTimes +
@@ -89,7 +91,7 @@
       formCard =
         '<div class="card mt-12"><div class="card-pad">' +
           '<div class="alert alert-ok">' + icon('checkCircle') + '<div><b>오늘 근무를 마쳤습니다.</b><br>출근 ' + esc(U.fmtTimeHM(rec.inTime)) + ' → 퇴근 ' + esc(U.fmtTimeHM(rec.outTime)) + ' (근무 ' + esc(U.fmtDur(U.workMinutes(rec.inTime, rec.outTime))) + ')</div></div>' +
-          '<div class="btn-row mt-12"><a class="btn btn-soft grow" href="#/worker/records">' + icon('list') + ' 내 기록 보기</a></div>' +
+          '<div class="btn-row mt-12"><a class="btn btn-soft grow" href="' + myRecordsHash + '">' + icon('list') + ' 내 기록 보기</a></div>' +
         '</div></div>';
     } else {
       var siteOptions = sites.map(function (s) {
@@ -154,12 +156,12 @@
     }
 
     var recentHtml =
-      '<div class="section-title"><h2>최근 내 출퇴근</h2><a class="more" href="#/worker/records">전체 보기 ›</a></div>' +
+      '<div class="section-title"><h2>최근 내 출퇴근</h2><a class="more" href="' + myRecordsHash + '">전체 보기 ›</a></div>' +
       (recent.length ? '<div class="rec-list">' + recent.map(attCard).join('') + '</div>' :
         '<div class="card"><div class="empty">' + icon('clock') + '<b>아직 출퇴근 기록이 없습니다</b>위에서 첫 출근을 등록해 보세요.</div></div>');
 
     host.innerHTML =
-      '<div class="page-head"><div><h1>안녕하세요, ' + esc(me.name) + '님</h1><div class="sub">본인 출퇴근만 기록할 수 있는 근로자 모드입니다.</div></div></div>' +
+      '<div class="page-head"><div><h1>안녕하세요, ' + esc(me.name) + '님</h1><div class="sub">' + (isSiteAdmin ? '현장 관리자 본인 출퇴근을 기록합니다. (담당 사업장 범위에서 4대 기록·집계 이용)' : '본인 출퇴근만 기록할 수 있는 근로자 모드입니다.') + '</div></div></div>' +
       heroHtml + formCard + recentHtml +
       '<div class="worker-note" style="margin-top:16px">기기 식별 ' + esc(GA.device.short(GA.device.getId())) + ' · ' + (isDemo ? '데모 모드(가상 데이터)' : '실연동 모드(구글 스프레드시트 저장)') + '</div>';
 
@@ -400,7 +402,7 @@
         '<div class="kpi danger"><div class="k-label">반경외</div><div class="k-val">' + outside + '<small>건</small></div></div>' +
         '<div class="kpi info"><div class="k-label">총 근무</div><div class="k-val" style="font-size:18px">' + Math.floor(mins / 60) + '<small>시간 ' + (mins % 60) + '분</small></div></div>' +
       '</div>' +
-      '<div class="alert alert-muted mt-12">' + icon('info') + '<div>근로자 모드에서는 <b>본인 출퇴근 입력</b>만 가능합니다. 수정·삭제·다운로드·다른 직원 기록은 관리자만 할 수 있습니다.</div></div>' +
+      '<div class="alert alert-muted mt-12">' + icon('info') + '<div>' + ((GA.state.user && GA.state.user.role === 'SITE_ADMIN') ? '내 출퇴근 기록입니다. 관리자 기록은 [4대 기록]에서 <b>담당 사업장 범위</b>로 확인·수정·승인할 수 있습니다.' : '근로자 모드에서는 <b>본인 출퇴근 입력</b>만 가능합니다. 수정·삭제·다운로드·다른 직원 기록은 관리자만 할 수 있습니다.') + '</div></div>' +
       '<div class="section-title"><h2>전체 기록 (' + recs.length + '건)</h2><span class="small muted">최근 60건 표시</span></div>' +
       (recs.length ? '<div class="rec-list">' + recs.map(attCard).join('') + '</div>' : '<div class="card"><div class="empty">' + icon('list') + '<b>기록이 없습니다</b>출근을 등록하면 여기에 표시됩니다.</div></div>');
     wirePhotoView(host);
@@ -440,7 +442,7 @@
         '<button type="button" class="menu-item" id="meLogout" style="width:100%;text-align:left"><span class="mi" style="background:var(--danger)">' + icon('logout') + '</span><span class="mt"><b>로그아웃</b><span>이 기기에서 로그아웃합니다</span></span><span class="arrow">›</span></button>' +
       '</div></div>' +
       '<div class="alert alert-muted mt-12">' + icon('shield') + '<div>근로자 모드 권한: <b>본인 출퇴근 입력·조회만</b> 가능합니다. 다른 직원의 출퇴근, 장비투입·금일작업·TBM 작성, 관리자 메뉴, 수정·삭제, 파일 다운로드는 모두 차단되어 있습니다.</div></div>' +
-      '<div class="worker-note" style="margin-top:14px">제너텍 통합 출퇴근·현장일지 v1.0 · 서버 시각 ' + (GA.clock.synced() ? '동기화됨' : '미동기화') + '</div>';
+      '<div class="worker-note" style="margin-top:14px">제너텍 통합 출퇴근·현장일지 v1.1 · 서버 시각 ' + (GA.clock.synced() ? '동기화됨' : '미동기화') + '</div>';
 
     host.querySelector('#mePinBtn').addEventListener('click', function () { openChangePin(); });
     host.querySelector('#meThemeBtn').addEventListener('click', function () { GA.toggleTheme(); renderMe(host); });
@@ -480,6 +482,7 @@
   }
 
   GA.worker = {
+    clearTimers: clearTimers,
     render: function (viewName, params, host) {
       clearTimers();
       if (viewName === 'home') return render(host);

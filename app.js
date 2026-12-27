@@ -61,24 +61,29 @@
 
   var WORKER_VIEWS = ['home', 'records', 'me'];
   var ADMIN_VIEWS = ['dashboard', 'records', 'report', 'manage', 'sites', 'employees', 'audit', 'settings'];
+  var SITE_VIEWS = ['dashboard', 'records', 'report', 'clock', 'myrecords', 'team', 'settings'];
 
   function handleRoute() {
     if (!state.user) { renderLogin(); return; }
     var r = parseHash();
-    var role = state.user.role === 'ADMIN' ? 'admin' : 'worker';
-    var valid = role === 'admin' ? ADMIN_VIEWS : WORKER_VIEWS;
-    if (r.section !== role) {
-      if (r.section === 'admin' && role === 'worker') {
-        ui.toast('관리자 메뉴는 관리자 계정만 접근할 수 있습니다.', 'warn');
+    var role = GA.role.normalize(state.user.role);
+    var section = GA.role.section(role);
+    var valid = role === 'ADMIN' ? ADMIN_VIEWS : role === 'SITE_ADMIN' ? SITE_VIEWS : WORKER_VIEWS;
+    var def = GA.role.info(role).def;
+    if (r.section !== section) {
+      if (r.section === 'admin' && role !== 'ADMIN') {
+        ui.toast(role === 'SITE_ADMIN' ? '본사 총괄관리자 전용 메뉴입니다.' : '관리자 메뉴는 관리자 계정만 접근할 수 있습니다.', 'warn');
+      } else if (r.section === 'site' && role === 'WORKER') {
+        ui.toast('현장 관리자 메뉴는 현장 관리자 계정만 접근할 수 있습니다.', 'warn');
+      } else if (r.section === 'worker' && role !== 'WORKER') {
+        ui.toast('이 메뉴는 접근할 수 없습니다.', 'warn');
       }
-      var def = role === 'admin' ? 'dashboard' : 'home';
-      try { root.history.replaceState(null, '', '#/' + role + '/' + def); } catch (e) {}
-      r = { section: role, view: def, params: {} };
+      try { root.history.replaceState(null, '', '#/' + section + '/' + def); } catch (e) {}
+      r = { section: section, view: def, params: {} };
     }
     if (valid.indexOf(r.view) < 0) {
-      var def2 = role === 'admin' ? 'dashboard' : 'home';
-      try { root.history.replaceState(null, '', '#/' + role + '/' + def2); } catch (e) {}
-      r = { section: role, view: def2, params: {} };
+      try { root.history.replaceState(null, '', '#/' + section + '/' + def); } catch (e) {}
+      r = { section: section, view: def, params: {} };
     }
     state.route = r;
     renderShell(r);
@@ -90,7 +95,10 @@
     var host = document.getElementById('view');
     if (!host) return;
     try {
-      if (state.user.role === 'ADMIN') GA.admin.render(r.view, r.params, host);
+      if (GA.worker && GA.worker.clearTimers) GA.worker.clearTimers();
+      var role = GA.role.normalize(state.user.role);
+      if (role === 'ADMIN') GA.admin.render(r.view, r.params, host);
+      else if (role === 'SITE_ADMIN') GA.site.render(r.view, r.params, host);
       else GA.worker.render(r.view, r.params, host);
     } catch (e) {
       console.error('[view error]', e);
@@ -122,6 +130,26 @@
     { view: 'manage', label: '관리', icon: 'grid' },
     { view: 'settings', label: '설정', icon: 'settings' }
   ];
+  /* 현장 관리자(SITE_ADMIN) — 담당 사업장 범위만. 사업장 관리·직원 관리·감사로그 메뉴 없음 */
+  var SITE_SIDE = [
+    { view: 'dashboard', label: '대시보드', icon: 'home', group: 'main' },
+    { view: 'records', label: '4대 기록', icon: 'clipboard', group: 'main' },
+    { view: 'report', label: '집계·다운로드', icon: 'chart', group: 'main' },
+    { view: 'team', label: '담당 현장 근로자', icon: 'users', group: 'field' },
+    { view: 'clock', label: '내 출퇴근', icon: 'clock', group: 'field' },
+    { view: 'settings', label: '설정', icon: 'settings', group: 'bottom' }
+  ];
+  var SITE_BOTTOM = [
+    { view: 'dashboard', label: '홈', icon: 'home' },
+    { view: 'records', label: '기록', icon: 'clipboard' },
+    { view: 'report', label: '집계', icon: 'chart' },
+    { view: 'clock', label: '출퇴근', icon: 'clock' },
+    { view: 'settings', label: '설정', icon: 'settings' }
+  ];
+  var SIDE_SEPS = {
+    admin: { admin: '관리', bottom: '계정' },
+    site: { field: '담당 현장', bottom: '계정' }
+  };
 
   function modeLabel() {
     var s = GA.settings.get();
@@ -129,35 +157,41 @@
   }
   function renderShell(r) {
     var app = document.getElementById('app');
-    var isAdmin = state.user.role === 'ADMIN';
+    var role = GA.role.normalize(state.user.role);
+    var isAdmin = role === 'ADMIN';
+    var isSite = role === 'SITE_ADMIN';
+    var hasSide = isAdmin || isSite;
+    var section = GA.role.section(role);
     var active = r.view;
     if (isAdmin && active === 'manage') active = '__manage__';
+    var navActive = isSite && active === 'myrecords' ? 'clock' : active;
     var sideHtml = '';
-    if (isAdmin) {
+    if (hasSide) {
+      var sideItems = isAdmin ? ADMIN_SIDE : SITE_SIDE;
+      var seps = isAdmin ? SIDE_SEPS.admin : SIDE_SEPS.site;
       var lastGroup = '';
-      sideHtml += '<aside class="sidebar"><div class="side-user"><b>' + esc(state.user.name) + '</b><span>' + esc(state.user.empNo) + ' · 관리자 모드</span></div><nav class="side-nav" aria-label="관리자 메뉴">';
-      ADMIN_SIDE.forEach(function (it) {
+      sideHtml += '<aside class="sidebar"><div class="side-user"><b>' + esc(state.user.name) + '</b><span>' + esc(state.user.empNo) + ' · ' + (isAdmin ? '관리자 모드' : '현장 관리자 모드') + '</span></div><nav class="side-nav" aria-label="' + (isAdmin ? '관리자 메뉴' : '현장 관리자 메뉴') + '">';
+      sideItems.forEach(function (it) {
         if (it.group !== lastGroup) {
-          if (it.group === 'admin') sideHtml += '<div class="side-sep">관리</div>';
-          if (it.group === 'bottom') sideHtml += '<div class="side-sep">계정</div>';
+          if (seps[it.group]) sideHtml += '<div class="side-sep">' + seps[it.group] + '</div>';
           lastGroup = it.group;
         }
-        var on = active === it.view || (it.view === 'sites' && active === 'manage' && r.params && r.params.tab === 'sites');
-        sideHtml += '<a class="side-link' + (active === it.view ? ' active' : '') + '" href="#/admin/' + it.view + '">' + GA.icon(it.icon) + '<span>' + esc(it.label) + '</span></a>';
+        var on = navActive === it.view;
+        sideHtml += '<a class="side-link' + (on ? ' active' : '') + '" href="#/' + section + '/' + it.view + '">' + GA.icon(it.icon) + '<span>' + esc(it.label) + '</span></a>';
       });
-      sideHtml += '</nav><div class="side-foot">제너텍 통합 출퇴근·현장일지 v1.0<br>' + (GA.settings.get().mode === 'live' ? '실연동 서버' : '즉시 체험 데모') + '</div></aside>';
+      sideHtml += '</nav><div class="side-foot">제너텍 통합 출퇴근·현장일지 v1.1<br>' + (GA.settings.get().mode === 'live' ? '실연동 서버' : '즉시 체험 데모') + '</div></aside>';
     }
-    var navItems = isAdmin ? ADMIN_BOTTOM : WORKER_NAV;
+    var navItems = isAdmin ? ADMIN_BOTTOM : isSite ? SITE_BOTTOM : WORKER_NAV;
     var bottomHtml = '<nav class="bottom-nav" aria-label="하단 메뉴">' + navItems.map(function (it) {
-      var on = active === it.view || (isAdmin && it.view === 'manage' && active === '__manage__');
-      return '<a class="bnav-item' + (on ? ' active' : '') + '" href="#/' + (isAdmin ? 'admin/' : 'worker/') + it.view + '">' + GA.icon(it.icon) + '<span>' + esc(it.label) + '</span></a>';
+      var on = navActive === it.view || (isAdmin && it.view === 'manage' && active === '__manage__');
+      return '<a class="bnav-item' + (on ? ' active' : '') + '" href="#/' + section + '/' + it.view + '">' + GA.icon(it.icon) + '<span>' + esc(it.label) + '</span></a>';
     }).join('') + '</nav>';
 
     app.innerHTML =
-      '<div class="shell' + (isAdmin ? ' with-sidebar' : '') + '">' +
+      '<div class="shell' + (hasSide ? ' with-sidebar' : '') + '">' +
         '<header class="topbar">' +
           '<div class="topbar-left">' + GA.brandMark('mark') +
-            '<div class="tb-title"><span class="tb-word">GENETEC</span><span class="tb-sub">통합 출퇴근·현장일지 · ' + esc(isAdmin ? '관리자' : '근로자') + ' 모드</span></div>' +
+            '<div class="tb-title"><span class="tb-word">GENETEC</span><span class="tb-sub">통합 출퇴근·현장일지 · ' + esc(isAdmin ? '관리자' : isSite ? '현장 관리자' : '근로자') + ' 모드</span></div>' +
           '</div>' +
           '<div class="topbar-right">' +
             '<span class="clock-chip" id="tbClock" title="서버 기준 시각(Asia/Seoul)"><span class="dot"></span><span class="js-clock-text">--:--:--</span></span>' +
@@ -221,17 +255,18 @@
           '<div class="alert alert-muted mt-12">' + GA.icon('info') + '<div>실연동 모드입니다. 회사에서 알려 준 <b>사번</b>과 <b>PIN</b>으로 로그인하세요. 기록은 구글 스프레드시트에 저장됩니다.</div></div>'
         ) : (
           '<div class="demo-box" id="demoBox">' +
-            '<h4>즉시 체험 — 가상 계정으로 바로 눌러 보기</h4>' +
+            '<h4>즉시 체험 — 가상 계정으로 바로 눌러 보기 (3단계 권한)</h4>' +
             '<div class="demo-accounts">' +
               '<button type="button" class="demo-acct-btn" data-demo="worker"><b>근로자 체험</b><span>홍길동 · W1001 / PIN 1001</span></button>' +
               '<button type="button" class="demo-acct-btn" data-demo="admin"><b>관리자 체험</b><span>관리자(데모) · A0001 / PIN 9001</span></button>' +
+              '<button type="button" class="demo-acct-btn wide" data-demo="site"><b>현장 관리자 체험</b><span>현장소장(데모) · S1001 / PIN 8001 · 담당: 해운대센텀(SITE-A)만</span></button>' +
             '</div>' +
-            '<div class="demo-note">가상의 사업장 8곳과 가상 직원 5명만 들어 있는 <b>테스트 데이터</b>입니다. 실제 직원 실명·전화번호·연봉 등은 없습니다. 입력한 내용은 이 브라우저에만 저장됩니다.</div>' +
+            '<div class="demo-note">가상의 사업장 8곳과 가상 직원 6명(본사 관리자·현장 관리자·근로자)만 들어 있는 <b>테스트 데이터</b>입니다. 실제 직원 실명·전화번호·연봉 등은 없습니다. 입력한 내용은 이 브라우저에만 저장됩니다.</div>' +
           '</div>'
         )) +
         '<div class="login-foot">' +
           '<button type="button" class="link-btn" id="openServerSettings">서버 연결 설정 (' + (isLive ? '실연동' : '데모') + ' ↔ 변경)</button>' +
-          '<span class="small muted">v1.0</span>' +
+          '<span class="small muted">v1.1</span>' +
         '</div>' +
       '</div></div>';
 
@@ -256,8 +291,9 @@
         var data = await GA.api.call('login', { empNo: empNo, pin: pin, deviceId: GA.device.getId() });
         GA.session.set({ token: data.token, user: data.user, mode: GA.settings.get().mode, at: Date.now() });
         state.user = data.user; state.sites = data.sites || [];
-        ui.toast(data.user.name + '님, 환영합니다. (' + (data.user.role === 'ADMIN' ? '관리자' : '근로자') + ' 모드)', 'ok');
-        var startHash = data.user.role === 'ADMIN' ? '#/admin/dashboard' : '#/worker/home';
+        if (typeof GA.resetUiState === 'function') GA.resetUiState();
+        ui.toast(data.user.name + '님, 환영합니다. (' + GA.role.info(data.user.role).mode + ')', 'ok');
+        var startHash = GA.role.homeHash(data.user.role);
         try { root.history.replaceState(null, '', startHash); } catch (e) { root.location.hash = startHash; }
         handleRoute();
       } catch (e) {
@@ -271,6 +307,7 @@
         var b = ev.target.closest('[data-demo]');
         if (!b) return;
         if (b.dataset.demo === 'worker') { empEl.value = 'W1001'; pinEl.value = '1001'; }
+        else if (b.dataset.demo === 'site') { empEl.value = 'S1001'; pinEl.value = '8001'; }
         else { empEl.value = 'A0001'; pinEl.value = '9001'; }
         errEl.classList.add('hidden');
         form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { cancelable: true }));
@@ -368,6 +405,7 @@
     try { await GA.api.call('logout', {}); } catch (e) {}
     GA.session.clear();
     state.user = null; state.sites = [];
+    if (typeof GA.resetUiState === 'function') GA.resetUiState();
     ui.closeModal();
     ui.toast('로그아웃했습니다.');
     try { root.history.replaceState(null, '', '#/login'); } catch (e) {}
@@ -391,7 +429,7 @@
       state.user = data.user; state.sites = data.sites || [];
       GA.session.set({ token: sess.token, user: data.user, mode: sess.mode, at: sess.at });
       if (!root.location.hash || root.location.hash === '#/login') {
-        try { root.history.replaceState(null, '', data.user.role === 'ADMIN' ? '#/admin/dashboard' : '#/worker/home'); } catch (e) {}
+        try { root.history.replaceState(null, '', GA.role.homeHash(data.user.role)); } catch (e) {}
       }
       handleRoute();
     } catch (e) {

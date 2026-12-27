@@ -30,6 +30,9 @@
     return (from || '시작') + ' ~ ' + (to || '끝');
   }
   function findSite(sites, code) { return (sites || []).find(function (s) { return s.code === code; }) || null; }
+  function isSiteAdmin() { return GA.role.of() === 'SITE_ADMIN'; }
+  function isAdminRole() { return GA.role.of() === 'ADMIN'; }
+  function section() { return GA.role.section(GA.role.of()); }
   function loadingCard() { return '<div class="card card-pad"><div class="row"><span class="spinner dark"></span><span class="muted">불러오는 중…</span></div></div>'; }
   function errCard(msg) { return '<div class="card card-pad"><div class="alert alert-danger">' + icon('alert') + '<div><b>데이터를 불러오지 못했습니다.</b><br>' + esc(msg) + '</div></div></div>'; }
 
@@ -122,7 +125,7 @@
     }).join('') || '<div class="empty">' + icon('list') + '<b>오늘 기록이 아직 없습니다</b>현장에서 출퇴근을 등록하면 여기에 표시됩니다.</div>';
 
     host.innerHTML =
-      '<div class="page-head"><div><h1>관리자 대시보드</h1><div class="sub">' + esc(U.fmtDateKR(today)) + ' · 서버 기준 · ' + esc(periodLabel('today')) + ' 현황</div></div>' +
+      '<div class="page-head"><div><h1>' + (isSiteAdmin() ? '현장 관리자 대시보드' : '관리자 대시보드') + '</h1><div class="sub">' + (isSiteAdmin() ? '담당 사업장 기준 · ' : '') + esc(U.fmtDateKR(today)) + ' · 서버 기준 · ' + esc(periodLabel('today')) + ' 현황</div></div>' +
         '<div class="page-actions"><button type="button" class="btn btn-soft btn-sm" id="dashRefresh">' + icon('refresh') + ' 새로고침</button></div></div>' +
 
       '<div class="filter-card mb-12"><div class="filter-grid"><div class="field fg-wide"><label for="dashSite">사업장 필터</label><select class="input" id="dashSite">' + siteOpts + '</select></div>' +
@@ -144,7 +147,7 @@
         '<button type="button" class="quick-btn" data-quick="equipment"><span class="qi">' + icon('tool') + '</span><span>장비투입<small>장비명·대수·가동시간</small></span></button>' +
         '<button type="button" class="quick-btn" data-quick="work"><span class="qi">' + icon('clipboard') + '</span><span>금일작업<small>공종·위치·투입인원</small></span></button>' +
         '<button type="button" class="quick-btn" data-quick="tbm"><span class="qi">' + icon('shield') + '</span><span>TBM 일지<small>위험성 평가·서명</small></span></button>' +
-        '<a class="quick-btn" href="#/admin/report"><span class="qi">' + icon('download') + '</span><span>집계·다운로드<small>CSV · XLSX · 인쇄</small></span></a>' +
+        '<a class="quick-btn" href="#/' + section() + '/report"><span class="qi">' + icon('download') + '</span><span>집계·다운로드<small>CSV · XLSX · 인쇄</small></span></a>' +
       '</div>' +
 
       '<div class="section-title"><h2>사업장별 오늘 현황</h2><span class="small muted">' + shownSites.length + '개 사업장</span></div>' +
@@ -201,7 +204,7 @@
     var periodSel = '<option value="today">오늘</option><option value="week">이번 주</option><option value="month">이번 달</option><option value="all">전체 기간</option><option value="custom">직접 지정</option>';
 
     host.innerHTML =
-      '<div class="page-head"><div><h1>4대 기록</h1><div class="sub">출퇴근 · 장비투입 · 금일작업 · TBM 일지 — 조회·승인·수정·삭제(감사로그 기록)</div></div>' +
+      '<div class="page-head"><div><h1>4대 기록</h1><div class="sub">' + (isSiteAdmin() ? '담당 사업장 범위 — 출퇴근·장비투입·금일작업·TBM 일지 조회·등록·수정(사유 필수)·승인·반려' : '출퇴근 · 장비투입 · 금일작업 · TBM 일지 — 조회·승인·수정·삭제(감사로그 기록)') + '</div></div>' +
         (type !== 'attendance' ? '<div class="page-actions"><button type="button" class="btn btn-primary btn-sm" id="recAddBtn">' + icon('plus') + ' ' + TYPE_LABEL[type] + ' 등록</button></div>' : '') +
       '</div>' +
 
@@ -219,7 +222,7 @@
       '</div>' +
 
       '<div id="recList" class="rec-list">' + listHtml(data, type) + '</div>' +
-      '<div class="small muted mt-12">수정·삭제 시 사유가 필수이며, 이전값 → 변경값·사유·수정자·서버시각이 <b>감사로그</b>에 영구 기록됩니다.</div>';
+      '<div class="small muted mt-12">' + (isSiteAdmin() ? '수정·반려 시 사유가 필수이며, 이전값 → 변경값·사유·수정자·서버시각이 <b>감사로그</b>에 기록됩니다. 기록 삭제·사업장·직원 관리는 본사 총괄관리자만 할 수 있습니다.' : '수정·삭제 시 사유가 필수이며, 이전값 → 변경값·사유·수정자·서버시각이 <b>감사로그</b>에 영구 기록됩니다.') + '</div>';
 
     /* 필터 이벤트 */
     var hostEl = host;
@@ -296,7 +299,7 @@
     if (r.status !== '승인') h += '<button type="button" class="btn btn-sm btn-primary" data-act="approve" data-type="' + type + '" data-id="' + esc(r.id) + '">' + icon('check') + ' 승인</button>';
     if (r.status !== '반려') h += '<button type="button" class="btn btn-sm btn-soft" data-act="reject" data-type="' + type + '" data-id="' + esc(r.id) + '">' + icon('x') + ' 반려</button>';
     h += '<button type="button" class="btn btn-sm btn-soft" data-act="edit" data-type="' + type + '" data-id="' + esc(r.id) + '">' + icon('edit') + ' 수정</button>';
-    h += '<button type="button" class="btn btn-sm btn-danger" data-act="delete" data-type="' + type + '" data-id="' + esc(r.id) + '">' + icon('trash') + ' 삭제</button>';
+    if (isAdminRole()) h += '<button type="button" class="btn btn-sm btn-danger" data-act="delete" data-type="' + type + '" data-id="' + esc(r.id) + '">' + icon('trash') + ' 삭제</button>';
     h += '</div>';
     return h;
   }
@@ -583,18 +586,19 @@
   }
 
   /* ---------- 출퇴근 기록 수정 ---------- */
-  function toLocalInput(dt) { return dt ? String(dt).slice(0, 16).replace(' ', 'T') : ''; }
+  /* 초 단위까지 유지 — 같은 분에 출근·퇴근한 기록을 고칠 때 퇴근이 출근보다 빠르다고 거부되는 일을 막는다 */
+  function toLocalInput(dt) { return dt ? String(dt).slice(0, 19).replace(' ', 'T') : ''; }
   function openAttendanceEdit(rec) {
     var body =
       '<div class="alert alert-muted">' + icon('info') + '<div><b>' + esc(rec.name) + ' (' + esc(rec.empNo) + ') · ' + esc(rec.siteName) + ' · ' + esc(U.fmtDateKR(rec.date)) + '</b><br>시각을 고치면 지각 여부는 서버에서 다시 계산됩니다. GPS·기기 판정값은 바뀌지 않으며 수정 이력이 감사로그에 남습니다.</div></div>' +
-      '<div class="field-row mt-12"><div class="field"><label for="afIn">출근 시각<span class="req">*</span></label><input class="input" type="datetime-local" id="afIn" value="' + esc(toLocalInput(rec.inTime)) + '"></div>' +
-      '<div class="field"><label for="afOut">퇴근 시각 <span class="muted small" style="font-weight:500">(비우면 근무 중)</span></label><input class="input" type="datetime-local" id="afOut" value="' + esc(toLocalInput(rec.outTime)) + '"></div></div>' +
+      '<div class="field-row mt-12"><div class="field"><label for="afIn">출근 시각<span class="req">*</span></label><input class="input" type="datetime-local" step="1" id="afIn" value="' + esc(toLocalInput(rec.inTime)) + '"></div>' +
+      '<div class="field"><label for="afOut">퇴근 시각 <span class="muted small" style="font-weight:500">(비우면 근무 중)</span></label><input class="input" type="datetime-local" step="1" id="afOut" value="' + esc(toLocalInput(rec.outTime)) + '"></div></div>' +
       '<div class="field-row mt-12"><div class="field"><label for="afInMemo">출근 메모</label><input class="input" id="afInMemo" maxlength="200" value="' + esc(rec.inMemo || '') + '"></div>' +
       '<div class="field"><label for="afOutMemo">퇴근 메모</label><input class="input" id="afOutMemo" maxlength="200" value="' + esc(rec.outMemo || '') + '"></div></div>' +
       reasonFieldHtml('afReason') + errBoxHtml();
 
     ui.openModal({
-      title: '출퇴근 기록 수정', sub: '관리자 수정 — 사유 필수', wide: true, body: body,
+      title: '출퇴근 기록 수정', sub: '수정 — 사유 필수 (감사로그 기록)', wide: true, body: body,
       footer: '<button type="button" class="btn btn-soft" data-modal-close>취소</button><button type="button" class="btn btn-primary" id="afSave">수정 저장</button>',
       onMount: function (modal) {
         modal.querySelector('#afSave').addEventListener('click', async function () {

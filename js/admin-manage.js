@@ -178,6 +178,9 @@
   }
   function paintEmployees(host) {
     var emps = S.emps || [], sites = S.sites || [];
+    var nWorker = emps.filter(function (e) { return e.role === 'WORKER'; }).length;
+    var nSite = emps.filter(function (e) { return e.role === 'SITE_ADMIN'; }).length;
+    var nAdmin = emps.filter(function (e) { return e.role === 'ADMIN'; }).length;
     var cards = emps.map(function (e) {
       var allowed = (e.allowedSites || []).map(function (c) { return siteName(sites, c); }).join(', ');
       return '<div class="site-card' + (e.status === '재직' ? '' : ' off') + '">' +
@@ -185,7 +188,7 @@
           '<div class="rec-badges">' + ui.roleBadge(e.role) + '<span class="badge ' + (e.status === '재직' ? 'badge-ok' : e.status === '휴직' ? 'badge-warn' : 'badge-muted') + '">' + esc(e.status) + '</span></div></div>' +
         '<div class="rec-meta">' +
           '<div class="m"><span>소속 사업장</span><b>' + esc(siteName(sites, e.siteCode)) + '</b></div>' +
-          '<div class="m"><span>출퇴근 가능 사업장</span><b>' + esc(e.role === 'ADMIN' ? '전체 (관리자)' : (allowed || '-')) + '</b></div>' +
+          '<div class="m"><span>' + (e.role === 'SITE_ADMIN' ? '담당 사업장 (현장 관리)' : '출퇴근 가능 사업장') + '</span><b>' + esc(e.role === 'ADMIN' ? '전체 (본사 관리자)' : (allowed || '-')) + '</b></div>' +
           '<div class="m"><span>기기 (1인 1기기)</span><b>' + (e.hasDevice ? '<span class="badge badge-ok">등록됨</span> <span class="mono small">' + esc(e.deviceId) + '</span>' : '<span class="badge badge-muted">미등록</span> 첫 출근 시 자동 등록') + '</b></div>' +
           '<div class="m"><span>기기 등록일시</span><b class="num small">' + esc(e.deviceAt || '-') + '</b></div>' +
         '</div>' +
@@ -197,10 +200,10 @@
     }).join('');
 
     host.innerHTML =
-      '<div class="page-head"><div><h1>직원 관리</h1><div class="sub">직원·PIN·권한·허용 사업장·기기(1인 1기기) 관리</div></div>' +
+      '<div class="page-head"><div><h1>직원 관리</h1><div class="sub">직원·PIN·권한(3단계)·담당/허용 사업장·기기(1인 1기기) 관리 — 본사 총괄관리자 전용</div></div>' +
         '<div class="page-actions"><button type="button" class="btn btn-primary btn-sm" id="empAddBtn">' + icon('plus') + ' 직원 추가</button></div></div>' +
-      '<div class="alert alert-muted mb-12">' + icon('shield') + '<div><b>권한 분리</b> — 근로자(WORKER)는 본인 출퇴근 입력만, 관리자(ADMIN)는 모든 기록·사업장·직원·집계·다운로드를 통제합니다. PIN은 암호화(해시)해 저장하며 화면에 다시 보여 주지 않습니다.</div></div>' +
-      '<div class="small muted mb-12">총 ' + emps.length + '명 · 근로자 ' + emps.filter(function (e) { return e.role === 'WORKER'; }).length + '명 · 관리자 ' + emps.filter(function (e) { return e.role === 'ADMIN'; }).length + '명</div>' +
+      '<div class="alert alert-muted mb-12">' + icon('shield') + '<div><b>3단계 권한 분리</b> — 근로자(WORKER)는 본인 출퇴근 입력만, 현장 관리자(SITE_ADMIN)는 <b>배정된 담당 사업장 범위</b>의 4대 기록·승인·반려·집계·다운로드만, 본사 총괄관리자(ADMIN)는 모든 기록·사업장·직원·감사로그·집계를 통제합니다. 직원 추가·권한 변경·PIN·기기 초기화는 본사 총괄관리자만 할 수 있습니다.</div></div>' +
+      '<div class="small muted mb-12">총 ' + emps.length + '명 · 근로자 ' + nWorker + '명 · 현장 관리자 ' + nSite + '명 · 본사 관리자 ' + nAdmin + '명</div>' +
       (emps.length ? '<div class="grid grid-2">' + cards + '</div>' : '<div class="card"><div class="empty">' + icon('users') + '<b>등록된 직원이 없습니다</b>[직원 추가]로 직원을 등록해 주세요.</div></div>');
 
     document.getElementById('empAddBtn').addEventListener('click', function () { openEmployeeForm(null); });
@@ -244,10 +247,13 @@
       '<div class="field"><label for="emfName">성명<span class="req">*</span></label><input class="input" id="emfName" maxlength="30" value="' + esc(d.name) + '"></div></div>' +
       '<div class="field-row mt-12"><div class="field"><label for="emfPos">직책</label><input class="input" id="emfPos" maxlength="30" placeholder="예: 현장반장" value="' + esc(d.position || '') + '"></div>' +
       '<div class="field"><label for="emfStatus">상태</label><select class="input" id="emfStatus">' + ['재직', '휴직', '퇴사'].map(function (s) { return '<option' + (s === d.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div></div>' +
-      '<div class="field-row mt-12"><div class="field"><label for="emfRole">권한<span class="req">*</span></label><select class="input" id="emfRole"><option value="WORKER"' + (d.role === 'WORKER' ? ' selected' : '') + '>근로자 — 본인 출퇴근만</option><option value="ADMIN"' + (d.role === 'ADMIN' ? ' selected' : '') + '>관리자 — 전체 통제</option></select></div>' +
+      '<div class="field-row mt-12"><div class="field"><label for="emfRole">권한<span class="req">*</span></label><select class="input" id="emfRole">' +
+        '<option value="WORKER"' + (d.role === 'WORKER' ? ' selected' : '') + '>근로자 — 본인 출퇴근만</option>' +
+        '<option value="SITE_ADMIN"' + (d.role === 'SITE_ADMIN' ? ' selected' : '') + '>현장 관리자 — 담당 사업장 기록·승인·집계</option>' +
+        '<option value="ADMIN"' + (d.role === 'ADMIN' ? ' selected' : '') + '>본사 총괄관리자 — 전체 통제</option></select></div>' +
       '<div class="field"><label for="emfSite">소속 사업장<span class="req">*</span></label><select class="input" id="emfSite">' + empSiteOpts + '</select></div></div>' +
-      '<div class="field mt-12" id="emfAllowedWrap"><span class="field-label">출퇴근 가능 사업장 (근로자)</span><div class="check-list mt-8" id="emfAllowed">' + allowedChips + '</div>' +
-        '<div class="hint mt-8">아무것도 고르지 않으면 소속 사업장만 가능합니다. 관리자는 모든 활성 사업장에서 출퇴근할 수 있습니다.</div></div>' +
+      '<div class="field mt-12" id="emfAllowedWrap"><span class="field-label" id="emfAllowedLabel">출퇴근 가능 사업장 (근로자)</span><div class="check-list mt-8" id="emfAllowed">' + allowedChips + '</div>' +
+        '<div class="hint mt-8">아무것도 고르지 않으면 소속 사업장만 가능합니다. <b>현장 관리자</b>는 고른 담당 사업장 범위에서만 기록·승인·집계를 할 수 있습니다. 본사 총괄관리자는 모든 사업장을 관리합니다.</div></div>' +
       (isEdit ? '<div class="alert alert-muted mt-12">' + icon('info') + '<div>기기 등록: ' + (d.hasDevice ? esc(d.deviceId) : '미등록') + ' — 기기 변경은 목록의 [기기 초기화]를 이용하세요.</div></div>'
         : '<div class="field mt-12"><label for="emfPin">초기 PIN (숫자 4~6자리)</label><input class="input" id="emfPin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="비우면 6자리 자동 생성"><div class="hint">직원에게 알려 줄 PIN입니다. 비워 두면 임시 PIN을 만들어 한 번만 보여 줍니다.</div></div>') +
       AU.errBoxHtml();
@@ -257,7 +263,11 @@
       footer: '<button type="button" class="btn btn-soft" data-modal-close>취소</button><button type="button" class="btn btn-primary" id="emfSave">' + (isEdit ? '수정 저장' : '직원 등록') + '</button>',
       onMount: function (modal) {
         var roleEl = modal.querySelector('#emfRole'), allowedWrap = modal.querySelector('#emfAllowedWrap');
-        function syncRole() { allowedWrap.style.display = roleEl.value === 'ADMIN' ? 'none' : ''; }
+        var allowedLabel = modal.querySelector('#emfAllowedLabel');
+        function syncRole() {
+          allowedWrap.style.display = roleEl.value === 'ADMIN' ? 'none' : '';
+          if (allowedLabel) allowedLabel.textContent = roleEl.value === 'SITE_ADMIN' ? '담당 사업장 (현장 관리자 — 배정된 사업장만 관리)' : '출퇴근 가능 사업장 (근로자)';
+        }
         roleEl.addEventListener('change', syncRole); syncRole();
         var noEl = modal.querySelector('#emfNo');
         if (noEl && !isEdit) noEl.addEventListener('input', function () { noEl.value = noEl.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10); });
@@ -719,6 +729,16 @@
   GA.adminUtil.buildPrintHtml = function () { return buildPrintHtml(S.report.criteria, S.report.data, S.report.result); };
   GA.adminUtil.exportXlsx = function () { return exportXlsx(S.report.criteria, S.report.data, S.report.result); };
   GA.adminUtil.exportCsv = function (kind) { return exportCsv(kind, S.report.criteria, S.report.data, S.report.result); };
+  GA.adminUtil.openChangePinModal = openChangePinModal;
+
+  /* 로그인·로그아웃 시 화면 필터/캐시 상태 초기화 (다른 역할의 세션과 섞이지 않게) */
+  GA.resetUiState = function () {
+    S.dash.siteCode = 'ALL';
+    S.rec.type = 'attendance'; S.rec.siteCode = 'ALL'; S.rec.period = 'month'; S.rec.from = ''; S.rec.to = ''; S.rec.q = ''; S.rec.data = null;
+    S.audit = { from: '', to: '', q: '', actionType: '' };
+    S.report = { siteCode: 'ALL', empNo: 'ALL', period: 'month', from: '', to: '', data: null, result: null, criteria: null };
+    S.emps = null;
+  };
 
   /* ============================================================
      관리 허브 / 설정
@@ -770,7 +790,7 @@
 
       '<div class="card"><div class="card-head"><h3>서버 연결</h3><span class="badge ' + (isDemo ? 'badge-gold' : 'badge-ok') + '">' + (isDemo ? '즉시 체험(데모) 모드' : '실연동 모드') + '</span></div><div class="card-body">' +
         (isDemo
-          ? '<div class="small" style="line-height:1.6">지금은 이 브라우저 안에서만 작동하는 <b>데모 모드</b>입니다. 가상 사업장 8곳·가상 직원 5명 데이터로 모든 기능을 체험할 수 있고, 입력한 내용은 이 브라우저에만 저장됩니다.</div>'
+          ? '<div class="small" style="line-height:1.6">지금은 이 브라우저 안에서만 작동하는 <b>데모 모드</b>입니다. 가상 사업장 8곳·가상 직원 6명 데이터로 모든 기능을 체험할 수 있고, 입력한 내용은 이 브라우저에만 저장됩니다.</div>'
           : '<div class="small" style="line-height:1.6">Google Apps Script 웹앱과 연결된 <b>실연동 모드</b>입니다. 기록은 구글 스프레드시트 7개 시트에 저장되고 사진은 구글 드라이브에 저장됩니다.<br><span class="muted mono">' + esc(url) + '</span></div>') +
         '<div class="btn-row mt-12"><button type="button" class="btn btn-soft" id="stServer">' + icon('wifi') + ' 서버 연결 설정</button>' +
         '<button type="button" class="btn btn-soft" id="stPing">' + icon('refresh') + ' 서버 응답 확인</button></div>' +
@@ -793,7 +813,7 @@
         (isDemo ? '<button type="button" class="menu-item" id="stResetDemo" style="width:100%;text-align:left"><span class="mi" style="background:var(--danger)">' + icon('refresh') + '</span><span class="mt"><b>데모 데이터 초기화</b><span>가상 데이터를 처음 상태로 되돌립니다 (이 브라우저만)</span></span><span class="arrow">›</span></button>' : '') +
         '<button type="button" class="menu-item" id="stLogout" style="width:100%;text-align:left"><span class="mi" style="background:var(--danger)">' + icon('logout') + '</span><span class="mt"><b>로그아웃</b><span>이 기기에서 로그아웃합니다</span></span><span class="arrow">›</span></button>' +
       '</div></div>' +
-      '<div class="small muted mt-12" style="text-align:center">제너텍 통합 출퇴근·현장일지 v1.0 · 데이터 저장: ' + (isDemo ? '브라우저 로컬(가상 데이터)' : 'Google 스프레드시트 + 드라이브') + '</div>';
+      '<div class="small muted mt-12" style="text-align:center">제너텍 통합 출퇴근·현장일지 v1.1 · 데이터 저장: ' + (isDemo ? '브라우저 로컬(가상 데이터)' : 'Google 스프레드시트 + 드라이브') + '</div>';
 
     document.getElementById('stServer').addEventListener('click', function () { GA.openServerSettings(); });
     document.getElementById('stPing').addEventListener('click', async function () {

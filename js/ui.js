@@ -261,7 +261,11 @@
   function lateBadge(late) {
     return late === '지각' ? '<span class="badge badge-warn">지각</span>' : '';
   }
-  function roleBadge(role) { return role === 'ADMIN' ? '<span class="badge badge-navy">관리자</span>' : '<span class="badge badge-muted">근로자</span>'; }
+  function roleBadge(role) {
+    if (role === 'ADMIN') return '<span class="badge badge-navy">본사 관리자</span>';
+    if (role === 'SITE_ADMIN') return '<span class="badge badge-gold">현장 관리자</span>';
+    return '<span class="badge badge-muted">근로자</span>';
+  }
 
   GA.ui = {
     h: h, toast: toast, openModal: openModal, closeModal: closeModal, confirm: confirm, setBusy: setBusy,

@@ -437,6 +437,24 @@
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + (extra ? ' ' + extra : '') + '>' + body + '</svg>';
   };
 
+  /* ---------- 역할(3단계 권한) ---------- */
+  var ROLE_INFO = {
+    ADMIN: { key: 'ADMIN', label: '본사 총괄관리자', short: '관리자', mode: '관리자 모드', section: 'admin', def: 'dashboard' },
+    SITE_ADMIN: { key: 'SITE_ADMIN', label: '현장 관리자', short: '현장 관리자', mode: '현장 관리자 모드', section: 'site', def: 'dashboard' },
+    WORKER: { key: 'WORKER', label: '근로자', short: '근로자', mode: '근로자 모드', section: 'worker', def: 'home' }
+  };
+  GA.role = {
+    normalize: function (r) { return ROLE_INFO[r] ? r : 'WORKER'; },
+    info: function (r) { return ROLE_INFO[GA.role.normalize(r)]; },
+    label: function (r) { return ROLE_INFO[GA.role.normalize(r)].label; },
+    isAdmin: function (r) { return r === 'ADMIN'; },
+    isSiteAdmin: function (r) { return r === 'SITE_ADMIN'; },
+    isManager: function (r) { return r === 'ADMIN' || r === 'SITE_ADMIN'; },
+    section: function (r) { return ROLE_INFO[GA.role.normalize(r)].section; },
+    homeHash: function (r) { var i = ROLE_INFO[GA.role.normalize(r)]; return '#/' + i.section + '/' + i.def; },
+    of: function () { var u = (GA.state && GA.state.user) || null; return u ? GA.role.normalize(u.role) : 'WORKER'; }
+  };
+
   /* ---------- 노출 ---------- */
   GA.util = {
     pad: pad, kstDate: kstDate, kstTime: kstTime, kstDateTime: kstDateTime, kstHHMM: kstHHMM, kstDow: kstDow,

@@ -130,6 +130,7 @@ img { max-width: 100%; }
 .demo-acct-btn b { font-size: 14px; color: var(--navy); }
 :root[data-theme="dark"] .demo-acct-btn b { color: var(--gold); }
 .demo-acct-btn span { font-size: 12px; color: var(--muted); }
+.demo-acct-btn.wide { grid-column: 1 / -1; min-height: 56px; }
 .demo-note { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.45; }
 
 /* ---------- shell ---------- */
