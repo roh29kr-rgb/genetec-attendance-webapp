@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F2744">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="제너텍 현장일지">
+<meta name="description" content="제너텍(주) 본사·공장·현장 통합 출퇴근·현장일지 (출퇴근, 장비투입, 금일작업, TBM 일지)">
+<title>제너텍 통합 출퇴근·현장일지</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <div id="boot" class="boot">
+    <div class="boot-logo">GENETEC</div>
+    <div class="boot-sub">제너텍 통합 출퇴근·현장일지</div>
+    <div class="boot-spin" aria-hidden="true"></div>
+    <div class="boot-msg">앱을 준비하는 중…</div>
+  </div>
+</div>
+<div id="modalRoot" aria-live="polite"></div>
+<div id="toastRoot" aria-live="polite"></div>
+<div id="printArea"></div>
+<noscript>
+  <div style="padding:24px;font-family:sans-serif">이 앱은 JavaScript가 필요합니다. 휴대폰 브라우저에서 JavaScript를 켜 주세요.</div>
+</noscript>
+<script src="js/core.js"></script>
+<script src="js/demo-server.js"></script>
+<script src="js/live-server.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/worker.js"></script>
+<script src="js/admin.js"></script>
+<script src="js/admin-manage.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
